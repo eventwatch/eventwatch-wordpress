@@ -38,6 +38,7 @@ CI は同じものに加えて、WordPress と PHP の最小の版でのテス�
   npm install --save-exact -D <パッケージ>@<版> --before=<14 日前の日付>
   ```
 
+- `@wordpress/private-apis` は、テストが読む部品（`@wordpress/components` と、その下の `@wordpress/compose`・`@wordpress/data`・`@wordpress/rich-text` など）が同じ 1 つを使うように根に置いています。それらのどれかが根と別の版を入れ子で持つと、`npm run test:js` が `Cannot unlock an object that was not locked before` で落ちます。落ちたら `npm ls @wordpress/private-apis` で、根より新しい版を入れ子で持つ部品を探し、根の版をそこまで上げます。lint の道具（`@wordpress/eslint-plugin`・`@wordpress/stylelint-config`）の下に古い版が入れ子で残るのは構いません
 - 直接の依存を上げても警告が消えないのは、親が古い版に固定している推移的な依存です。`package.json` の `overrides` で、その親の下だけを上げます（`"<親>": { "<依存>": "<版>" }` の形）。足したら下の表にも書きます
 - 親の新しい版が直った版以上を求めるようになったら、その行の `overrides` を外します。残すと、親が上げた後も古い版に固定したままになります。親が求める版は `npm view <親>@<版> dependencies.<依存>` で見ます
 
