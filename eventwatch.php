@@ -3,7 +3,7 @@
  * Plugin Name:       EventWatch Events
  * Plugin URI:        https://github.com/eventwatch/eventwatch-wordpress
  * Description:       Publish your events on your WordPress site and list them on EventWatch.
- * Version:           0.1.0
+ * Version:           0.1.1
  * Requires at least: 6.7
  * Requires PHP:      7.4
  * Author:            EventWatch
