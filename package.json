@@ -1,6 +1,6 @@
 {
 	"name": "eventwatch",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"private": true,
 	"description": "Show and publish your events from your WordPress site.",
 	"license": "GPL-2.0-or-later",
