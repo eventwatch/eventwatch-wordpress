@@ -753,8 +753,14 @@ class Event_Detail_Test extends WP_UnitTestCase {
 
 		$head = $capture();
 		$this->assertStringContainsString( 'application/ld+json', $head );
-		$this->assertStringContainsString( 'property="og:title" content="Organ class"', $head );
-		$this->assertStringContainsString( 'name="description" content="Body text"', $head );
+		// 属性の並びは本体の wp_kses の版で変わるので、文字列では比べない。
+		$meta = array();
+		$tags = new \WP_HTML_Tag_Processor( $head );
+		while ( $tags->next_tag( 'meta' ) ) {
+			$meta[ $tags->get_attribute( 'property' ) ?? $tags->get_attribute( 'name' ) ] = $tags->get_attribute( 'content' );
+		}
+		$this->assertSame( 'Organ class', $meta['og:title'] ?? null );
+		$this->assertSame( 'Body text', $meta['description'] ?? null );
 
 		add_filter( 'eventwatch_output_meta_tags', '__return_false' );
 		$head = $capture();

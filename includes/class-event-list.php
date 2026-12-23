@@ -581,9 +581,9 @@ class Event_List {
 	/**
 	 * テンプレートがアイキャッチ画像を出すときに wp_kses へ渡す、許す要素と属性。
 	 *
-	 * 投稿の許可は img の srcset・sizes・decoding・fetchpriority と picture・source・noscript を持たず、本体の画像から srcset と sizes を消す。これらを足して、本体の画像と、フィルターで picture や noscript を添えた画像をそのまま通す。
+	 * 投稿の許可は img の srcset・sizes・decoding・fetchpriority と picture・source を持たず、本体の画像から srcset と sizes を消す。これらを足して、本体の画像と、フィルターで picture を添えた画像の要素と属性を残す。
 	 *
-	 * Src の data: は本体の許可するプロトコルに無いので、渡す前に without_data_src() で外しておく。
+	 * Src の data: は本体の許可するプロトコルに無いので、渡す前に without_data_src() で外しておく。noscript は without_noscript() で外しておく。
 	 *
 	 * @return array<string, array<string, bool>>
 	 */
@@ -596,7 +596,7 @@ class Event_List {
 			'height' => true,
 		);
 
-		$allowed['img']      = array_merge(
+		$allowed['img']     = array_merge(
 			isset( $allowed['img'] ) ? $allowed['img'] : array(),
 			$sources,
 			array(
@@ -604,13 +604,12 @@ class Event_List {
 				'fetchpriority' => true,
 			)
 		);
-		$allowed['picture']  = array(
+		$allowed['picture'] = array(
 			'class' => true,
 			'id'    => true,
 			'style' => true,
 		);
-		$allowed['noscript'] = array();
-		$allowed['source']   = array_merge(
+		$allowed['source']  = array_merge(
 			$sources,
 			array(
 				'type'  => true,
@@ -635,16 +634,28 @@ class Event_List {
 
 		$alt = trim( (string) get_post_meta( $thumbnail_id, '_wp_attachment_image_alt', true ) );
 
-		return self::without_data_src(
-			(string) get_the_post_thumbnail(
-				$post,
-				'medium_large',
-				array(
-					'alt'     => '' !== $alt ? $alt : wp_strip_all_tags( get_the_title( $post ) ),
-					'loading' => 'lazy',
-				)
+		$html = (string) get_the_post_thumbnail(
+			$post,
+			'medium_large',
+			array(
+				'alt'     => '' !== $alt ? $alt : wp_strip_all_tags( get_the_title( $post ) ),
+				'loading' => 'lazy',
 			)
 		);
+
+		return self::without_data_src( self::without_noscript( $html ) );
+	}
+
+	/**
+	 * Noscript を中身ごと取り除く。
+	 *
+	 * 遅延読み込みのフィルターは、JS が動かないときの画像を noscript で前後に添える。WordPress 7.2 からの wp_kses は、許可にあっても noscript から後ろをすべて捨てるので、前に添えられると画像まで消える。
+	 *
+	 * @param string $html 画像の HTML。
+	 * @return string
+	 */
+	private static function without_noscript( $html ) {
+		return (string) preg_replace( '#<noscript\b[^>]*>.*?</noscript\s*>#is', '', $html );
 	}
 
 	/**
