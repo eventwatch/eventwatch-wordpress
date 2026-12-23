@@ -566,7 +566,7 @@ class Event_List_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * テンプレートが画像を出すときの wp_kses は、本体の画像の属性と picture を残し、スクリプトは落とす。
+	 * テンプレートが画像を出すときの wp_kses は、本体の画像の属性と picture を残し、スクリプトは落とす。noscript は渡す前に外れている。
 	 */
 	public function test_image_allowed_html_keeps_responsive_image() {
 		$attachment = self::factory()->attachment->create_upload_object( DIR_TESTDATA . '/images/canola.jpg' );
@@ -576,30 +576,78 @@ class Event_List_Test extends WP_UnitTestCase {
 
 		$image = Event_List::item_data( get_post( $post ) )['image'];
 		$this->assertStringContainsString( 'srcset=', $image, '本体が srcset を付けていないと、残ることを確かめられない' );
-		$this->assertSame( $image, wp_kses( $image, $allowed ) );
+		$this->assertSame( self::tags( $image ), self::tags( wp_kses( $image, $allowed ) ) );
 		$card = $this->render_only( $post );
 		$this->assertStringContainsString( 'eventwatch-event__media"><img', $card );
-		$this->assertMatchesRegularExpression( '/eventwatch-event__media"><img [^>]*srcset="[^"]+" sizes="[^"]+"/', $card, 'テンプレートが投稿の許可で包むと srcset と sizes が消える' );
+		$this->assertContains( self::tags( $image )[0], self::tags( $card ), 'テンプレートが投稿の許可で包むと srcset と sizes が消える' );
 
-		$picture = '<picture class="p" id="x"><source srcset="a.webp 1x" type="image/webp" media="(min-width: 1px)"><img src="a.jpg" sizes="100vw" decoding="async" fetchpriority="high" alt=""></picture><noscript><img src="a.jpg" alt=""></noscript>';
-		$this->assertSame( $picture, wp_kses( $picture, $allowed ) );
+		$picture = '<picture class="p" id="x"><source srcset="a.webp 1x" type="image/webp" media="(min-width: 1px)"><img src="a.jpg" sizes="100vw" decoding="async" fetchpriority="high" alt=""></picture>';
+		$this->assertSame( self::tags( $picture ), self::tags( wp_kses( $picture, $allowed ) ) );
 
-		$lazy = static function () {
-			return '<img src="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%3E%3C/svg%3E" data-src="real.jpg" alt=""><noscript><img src="real.jpg" alt=""></noscript>';
-		};
-		add_filter( 'post_thumbnail_html', $lazy );
-		$card = $this->render_only( $post );
-		remove_filter( 'post_thumbnail_html', $lazy );
-		$this->assertStringContainsString( '<img data-src="real.jpg" alt=""><noscript><img src="real.jpg" alt=""></noscript>', $card );
-		$this->assertStringNotContainsString( 'w3.org', $card, 'data: の src を wp_kses に渡すと、外部へのプロトコル相対の URL になる' );
+		$placeholder = '<img src="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%3E%3C/svg%3E" data-src="real.jpg" alt="">';
+		$fallback    = '<noscript><img src="real.jpg" alt=""></noscript>';
+		foreach ( array( $placeholder . $fallback, $fallback . $placeholder ) as $html ) {
+			$lazy = static function () use ( $html ) {
+				return $html;
+			};
+			add_filter( 'post_thumbnail_html', $lazy );
+			$card = $this->render_only( $post );
+			remove_filter( 'post_thumbnail_html', $lazy );
+			$images = array_values(
+				array_filter(
+					self::tags( $card ),
+					static function ( $tag ) {
+						return 'IMG' === $tag[0];
+					}
+				)
+			);
+			$this->assertSame(
+				array(
+					array(
+						'IMG',
+						array(
+							'alt'      => '',
+							'data-src' => 'real.jpg',
+						),
+					),
+				),
+				$images,
+				'noscript を wp_kses に渡すと、本体の版によってはその後ろの画像まで消える'
+			);
+			$this->assertStringNotContainsString( 'noscript', $card );
+			$this->assertStringNotContainsString( 'w3.org', $card, 'data: の src を wp_kses に渡すと、外部へのプロトコル相対の URL になる' );
+		}
 		$encoded = Event_List::without_data_src( '<IMG SRC=" data&#x3A;image/gif;base64,R0" data-src="r.jpg" alt="">' );
 		$this->assertStringNotContainsStringIgnoringCase( ' src=', $encoded, '文字参照・大文字・先頭の空白でも外す' );
 		$this->assertStringContainsString( 'data-src="r.jpg"', $encoded );
 
 		$hostile = wp_kses( '<img src="a.jpg" alt="" onerror="alert(1)"><script>alert(1)</script>', $allowed );
-		$this->assertStringStartsWith( '<img src="a.jpg" alt="">', $hostile );
+		$this->assertSame( self::tags( '<img src="a.jpg" alt="">' ), self::tags( $hostile ) );
 		$this->assertStringNotContainsString( 'onerror', $hostile );
 		$this->assertStringNotContainsString( '<script', $hostile );
+	}
+
+	/**
+	 * HTML のタグを、名前と、名前順にそろえた属性の組で並べる。
+	 *
+	 * 属性の並びと空要素の / は、本体の wp_kses の版で変わる。文字列のまま比べない。
+	 *
+	 * @param string $html HTML。
+	 * @return array<int, array{0: string, 1: array<string, string|true>}>
+	 */
+	private static function tags( $html ) {
+		$tags      = array();
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$attributes = array();
+			foreach ( (array) $processor->get_attribute_names_with_prefix( '' ) as $name ) {
+				$attributes[ $name ] = $processor->get_attribute( $name );
+			}
+			ksort( $attributes );
+			$tags[] = array( ( $processor->is_tag_closer() ? '/' : '' ) . $processor->get_tag(), $attributes );
+		}
+
+		return $tags;
 	}
 
 	/**
